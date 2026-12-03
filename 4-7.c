@@ -6,14 +6,20 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <limits.h>
+#include <errno.h>
 #include "ourhdr.h"
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 typedef int Myfunc(const char *, const struct stat *, int);
 static Myfunc myfunc;
-static int myftw(char *, Myfunc *);
+static int myftw(const char *, Myfunc *);
 static int dopath(Myfunc *);
 
 static long nreg, ndir, nblk, nchr, nfifo, nslink, nsock, ntot;
+static char fullpath[PATH_MAX];
 
 int main(int argc, char **argv)
 {
@@ -30,7 +36,7 @@ int main(int argc, char **argv)
     printf("FIFOs = %7ld, %5.2f %%\n", nfifo, nfifo*100.0/ntot);
     printf("symbolic links = %7ld, %5.2f %%\n", nslink, nslink*100.0/ntot);
     printf("sockets = %7ld, %5.2f %%\n", nsock, nsock*100.0/ntot);
-    exit(0);
+    return ret == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 #define FTW_F       1
@@ -38,12 +44,20 @@ int main(int argc, char **argv)
 #define FTW_DNR     3
 #define FTW_NS      4
 
-static char *fullpath;
-static int myftw(char *pathname, Myfunc *func)
+static int myftw(const char *pathname, Myfunc *func)
 {
-    fullpath = path_alloc(NULL);
-    strcpy(fullpath, pathname);
-    return (dopath(func));
+    size_t length = strlen(pathname);
+
+    while (length > 1 && pathname[length - 1] == '/')
+        --length;
+    if (length >= sizeof(fullpath)) {
+        errno = ENAMETOOLONG;
+        err_ret("path too long: %s", pathname);
+        return -1;
+    }
+    memcpy(fullpath, pathname, length);
+    fullpath[length] = '\0';
+    return dopath(func);
 }
 
 static int dopath(Myfunc *func)
@@ -53,6 +67,8 @@ static int dopath(Myfunc *func)
     DIR             *dp;
     int             ret;
     char            *ptr;
+    size_t          base_len;
+    int             is_root;
 
     if (lstat(fullpath, &statbuf) < 0)
         return (func(fullpath, &statbuf, FTW_NS));
@@ -61,27 +77,57 @@ static int dopath(Myfunc *func)
 
     if ((ret = func(fullpath, &statbuf, FTW_D)) != 0)
         return ret;
-    ptr = fullpath + strlen(fullpath);
-    *ptr++ = '/';
+    base_len = strlen(fullpath);
+    is_root = base_len == 1 && fullpath[0] == '/';
+    if (!is_root && base_len + 1 >= sizeof(fullpath)) {
+        errno = ENAMETOOLONG;
+        err_ret("path too long: %s", fullpath);
+        return -1;
+    }
+    ptr = fullpath + (is_root ? 1 : base_len + 1);
+    if (!is_root)
+        fullpath[base_len] = '/';
     *ptr = 0;
 
-    if ((dp = opendir(fullpath)) != NULL)
-        return(func(fullpath, &statbuf, FTW_DNR));
+    if ((dp = opendir(fullpath)) == NULL) {
+        if (is_root)
+            fullpath[1] = '\0';
+        else
+            fullpath[base_len] = '\0';
+        return func(fullpath, &statbuf, FTW_DNR);
+    }
 
+    ret = 0;
     while ((dirp = readdir(dp)) != NULL)
     {
+        size_t name_len;
+
         if (strcmp(dirp->d_name, ".") == 0 ||
              strcmp(dirp->d_name, "..") == 0)
         {
             continue;
         }
-        strcpy(ptr, dirp->d_name);
+        name_len = strlen(dirp->d_name);
+        if (name_len >= sizeof(fullpath) - (size_t)(ptr - fullpath)) {
+            errno = ENAMETOOLONG;
+            err_ret("path too long below %s", fullpath);
+            ret = -1;
+            break;
+        }
+        memcpy(ptr, dirp->d_name, name_len + 1);
         if ((ret = dopath(func)) != 0)
             break;
     }
-    ptr[-1] = 0;
     if (closedir(dp) < 0)
+    {
+        if (ret == 0)
+            ret = -1;
         err_ret("can't close directory %s", fullpath);
+    }
+    if (is_root)
+        fullpath[1] = '\0';
+    else
+        fullpath[base_len] = '\0';
 
     return ret;
 
@@ -122,10 +168,10 @@ static int myfunc(const char *pathname, const struct stat *statptr, int type)
             break;
         case FTW_DNR:
             err_ret("cant't read directory %s", pathname);
-            break;
+            return -1;
         case FTW_NS:
             err_ret("stat error for %s", pathname);
-            break;
+            return -1;
         default:
             err_dump("unknown type %d for pathname %s", type, pathname);
 
