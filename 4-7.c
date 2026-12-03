@@ -139,29 +139,22 @@ static int myfunc(const char *pathname, const struct stat *statptr, int type)
     switch(type)
     {
         case FTW_F:
-            switch (statptr->st_mode & S_IFMT)
-            {
-                case S_IFREG:
-                    nreg++;
-                    break;
-                case S_IFBLK:
-                    nblk++;
-                    break;
-                case S_IFCHR:
-                    nchr++;
-                    break;
-                case S_IFIFO:
-                    nfifo++;
-                    break;
-                case S_IFLNK:
-                    nslink++;
-                    break;
-                case S_IFSOCK:
-                    nsock++;
-                    break;
-                case S_IFDIR:
-                    err_dump("for S_IFDIR for %s", pathname);
-            }
+            if (S_ISREG(statptr->st_mode))
+                nreg++;
+            else if (S_ISBLK(statptr->st_mode))
+                nblk++;
+            else if (S_ISCHR(statptr->st_mode))
+                nchr++;
+            else if (S_ISFIFO(statptr->st_mode))
+                nfifo++;
+            else if (S_ISLNK(statptr->st_mode))
+                nslink++;
+            else if (S_ISSOCK(statptr->st_mode))
+                nsock++;
+            else if (S_ISDIR(statptr->st_mode))
+                err_dump("for S_ISDIR for %s", pathname);
+            else
+                err_dump("unknown file type for %s", pathname);
             break;
         case FTW_D:
             ndir++;
