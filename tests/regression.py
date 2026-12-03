@@ -48,6 +48,20 @@ def examples():
         assert b'usage:' in run('example-3-4', code=1).stderr
         assert b'fcntl error' in run('example-3-4', '-1', code=1).stderr
 
+        tree = root / 'walk'
+        (tree / 'nested').mkdir(parents=True)
+        (tree / 'root-file').write_bytes(b'root')
+        (tree / 'nested' / 'child-file').write_bytes(b'child')
+        result = run('example-4-7', tree)
+        assert result.stderr == b''
+        counts = {}
+        for line in result.stdout.splitlines():
+            label, value = line.split(b'=', 1)
+            counts[label.strip()] = int(value.split()[0].rstrip(b','))
+        assert counts[b'regular files'] == 2
+        assert counts[b'directories'] == 2
+        assert b'stat error for' in run('example-4-7', root / 'absent', code=1).stderr
+
         readable = run('example-4-2', root / 'sample')
         assert readable.stdout.splitlines() == [b'read access OK', b'open for reading OK']
         assert readable.stderr == b''
