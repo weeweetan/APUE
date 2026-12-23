@@ -3,7 +3,7 @@
 //
 #include "ourhdr.h"
 
-int main(int argc, char **argv)
+int main(void)
 {
     int c;
     while ((c = getc(stdin)) != EOF)
@@ -11,5 +11,7 @@ int main(int argc, char **argv)
             err_sys("output error");
     if (ferror(stdin))
         err_sys("input error");
+    if (fflush(stdout) == EOF)
+        err_sys("output error");
     exit(0);
 }

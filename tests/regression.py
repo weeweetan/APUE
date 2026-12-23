@@ -9,9 +9,9 @@ import tempfile
 BINARY = Path(sys.argv[1]).resolve()
 
 
-def run(name, *arguments, input=b'', code=0, cwd=None, env=None):
+def run(name, *arguments, input=b'', code=0, cwd=None, env=None, stdout=subprocess.PIPE):
     result = subprocess.run([str(BINARY / name), *map(str, arguments)], input=input,
-                            capture_output=True, timeout=10, cwd=cwd, env=env)
+                            stdout=stdout, stderr=subprocess.PIPE, timeout=10, cwd=cwd, env=env)
     assert result.returncode == code, (name, result.returncode, result.stderr)
     for marker in [b'AddressSanitizer', b'UndefinedBehaviorSanitizer', b'runtime error:', b'LeakSanitizer']:
         assert marker not in result.stderr, result.stderr
@@ -34,10 +34,21 @@ def examples():
         assert b"can't open" in run('example-1-1', root / 'absent', code=1).stderr
         assert b'a single argument' in run('example-1-1', code=1).stderr
         payload = bytes(range(256)) * 256 + b'tail without newline'
-        for example in ['1-2', '1-3', '3-3']:
+        for example in ['1-2', '1-3', '3-3', '5-1']:
             for data in [b'', payload]:
                 result = run('example-' + example, input=data)
                 assert result.stdout == data and result.stderr == b''
+        text = b'first line\n' + b'x' * 8192 + b'\nlast line without newline'
+        for data in [b'', text]:
+            result = run('example-5-2', input=data)
+            assert result.stdout == data and result.stderr == b''
+
+        # One byte fits in stdout's buffer, so the error arrives at the flush.
+        with (root / 'sample').open('rb') as output:
+            for example in ['1-3', '5-1', '5-2']:
+                result = run('example-' + example, input=b'a', code=1, stdout=output)
+                assert result.stderr == ('output error: ' + os.strerror(errno.EBADF) + '\n').encode()
+
         assert run('example-1-4').stdout.startswith(b'hello world from process ID ')
         assert run('example-1-7').stdout == f'uid = {os.getuid()}, gid = {os.getgid()}\n'.encode()
         assert os.strerror(errno.EACCES).encode() in run('example-1-6').stderr
