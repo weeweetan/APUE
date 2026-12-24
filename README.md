@@ -14,7 +14,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-目前纳入构建和回归检查的是下列 12 个基础示例；其他章节尚未纳入，后续逐步整理。`apue.h` 的历史录入错误与其他章节缺失的辅助函数也尚未修复，不能据此认为全部章节可直接构建。
+目前纳入构建和回归检查的是下列 14 个基础示例。其他章节尚未纳入，后续逐步整理。`apue.h` 的历史录入错误与其他章节缺失的辅助函数也尚未修复，不能据此认为全部章节可直接构建。
 
 | 目标 | 原文件 | 内容 |
 | --- | --- | --- |
@@ -30,6 +30,8 @@ ctest --test-dir build --output-on-failure
 | example-3-4 | [3-4.c](3-4.c) | 查询文件描述符标志 |
 | example-4-2 | [4-2.c](4-2.c) | 对比 `access(R_OK)` 与 `open(O_RDONLY)` |
 | example-4-7 | [4-7.c](4-7.c) | 递归统计目录树中的文件类型 |
+| example-5-1 | [5-1.c](5-1.c) | 逐字符复制标准输入 |
+| example-5-2 | [5-2.c](5-2.c) | 用 `fgets` / `fputs` 复制文本 |
 
 ```sh
 ./build/bin/example-1-1 .
@@ -42,6 +44,8 @@ printf 'hello\n' | ./build/bin/example-1-2
 `example-4-2` 用 `R_OK` 查询真实用户的读权限，再用 `open(O_RDONLY)` 尝试打开文件；两次结果可能因真实与有效用户 ID 不同而不同。`F_OK` 只能检查文件是否存在，不能支撑“可读”的输出。参见 [access(2)](https://man7.org/linux/man-pages/man2/access.2.html)。
 
 `example-4-7` 会递归遍历给定目录，统计普通文件、目录、设备、FIFO、符号链接和 socket。目录打不开或路径超过示例的固定缓冲区时会报告错误并以非零状态退出；自动回归在临时目录中验证嵌套目录和文件计数。
+
+`example-1-3`、`example-5-1` 和 `example-5-2` 在退出前检查 `fflush(stdout)` 的返回值。标准 I/O 的写入可能先进入缓冲区，因此这一步能发现最后一批数据的写入错误。测试让标准输出指向只读文件描述符，并检查程序是否报告错误并以非零状态退出。[fflush(3)](https://man7.org/linux/man-pages/man3/fflush.3.html)
 
 ## 描述符复制边界
 
